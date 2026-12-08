@@ -5,7 +5,7 @@ import shutil
 
 import pytest
 
-from creaengine import inbox, jobs
+from creaengine import inbox, jobs, recovery
 from creaengine.adapters.assemble import AssembleAdapter
 from creaengine.adapters.manual import ManualAdapter
 from creaengine.video import production
@@ -98,7 +98,7 @@ def test_unknown_outcome_needs_a_decision_and_retry_needs_the_word(studio):
     pid = studio.create()
     studio.drive(pid)
     lost = only(studio, "recovery")
-    assert "charged" in text(lost) and [k for k, _ in lost.actions] == ["f", "r", "d"]
+    assert "charged" in text(lost) and [k for k, _ in lost.actions] == ["f", "a", "r", "d"]
     talk(studio, "1", "r", "no", "q")
     assert studio.states(pid)["image:hook"] == "outcome_unknown"
     talk(studio, "1", "r", "retry", "q")
@@ -126,3 +126,46 @@ def test_standalone_jobs_appear_and_file_text_cannot_drive_the_terminal(tmp_path
 def test_empty_inbox(tmp_path):
     env = Env(tmp_path)
     assert "Nothing is waiting" in inbox.render(inbox.collect(env.conn, env.registry))
+
+
+def test_c_works_on_an_item_and_says_when_nothing_can_run(studio):
+    studio.create()
+    talk(studio, "1", "c", "q")                                  # c from the item screen
+    assert only(studio, "manual")
+    out = talk(studio, "c", "q")
+    assert "Nothing to run" in out
+
+
+def test_rejecting_needs_the_word(studio):
+    pid = studio.create()
+    talk(studio, "c", "q")
+    need = only(studio, "manual")
+    assert "ask your assistant" in text(need)
+    studio.supply(need.job_id, SCRIPT)
+    talk(studio, "c", "q")
+    talk(studio, "1", "x", "k", "q")                             # a slip of the finger
+    assert studio.states(pid)["script"] == "needs_review"
+    talk(studio, "1", "x", "reject", "too long", "q")
+    assert studio.states(pid)["script"] == "rejected"
+
+
+def test_a_downloaded_result_can_be_attached(studio, tmp_path):
+    studio.harness.behaviour["image:hook"] = "unknown"
+    pid = studio.create()
+    studio.drive(pid)
+    lost = only(studio, "recovery")
+    assert "a" in dict(lost.actions)
+    talk(studio, "1", "a", str(tmp_path / "nowhere.png"), "q")
+    assert studio.states(pid)["image:hook"] == "outcome_unknown"
+    found = tmp_path / "my download.png"
+    found.write_bytes(studio.harness.media[".png"])
+    talk(studio, "1", "a", f"'{found}' ", "q")                   # dragged into the terminal
+    assert studio.states(pid)["image:hook"] in ("finishing", "needs_review")
+
+
+def test_abandoned_single_jobs_leave_the_list(tmp_path):
+    env = Env(tmp_path)
+    job = env.submit("fake.paid")
+    env.conn.execute("UPDATE jobs SET state='outcome_unknown' WHERE id=?", (job["id"],))
+    recovery.abandon(env.conn, job["id"], by="tty:test")
+    assert inbox.collect(env.conn, env.registry) == []

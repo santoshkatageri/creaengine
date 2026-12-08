@@ -7,6 +7,7 @@ it only in a terminal.
 from __future__ import annotations
 
 import json
+import shlex
 import time
 import unicodedata
 from dataclasses import dataclass, field
@@ -99,13 +100,19 @@ def job_item(conn, job: dict, title: str, *, clock=time.time) -> Item | None:
             item.lines.insert(0, f"problem: {found['reason']} {found.get('detail')}")
         elif found["status"] in ("ready",) or found.get("reason") == "settling":
             item.lines[0] = "the file is there; continue to check it"
+        if job["capability"] == "content.write" and found.get("reason") == "missing":
+            item.lines.append("no tool writes this one: write it yourself, or ask your assistant to draft it there")
         item.open_path, item.actions = str(folder), [("o", "Open the folder")]
     elif state == "outcome_unknown":
         item.kind = "recovery"
         last = json.loads(job["attempts"][-1]["result_json"] or "{}") if job["attempts"] else {}
         item.lines = [f"It is unknown whether {job['adapter']} ran or charged you. Nothing is retried by itself.",
                       f"what happened: {last.get('reason', '')} {last.get('message', '')}".rstrip(), *outputs]
+        if job["adapter"] == "flow-mcp":
+            item.lines.append(f"check Google Flow first: if the video named {jid}-scene-01 is finished, "
+                              f"download it and attach it")
         item.actions = [("f", "Look for the finished result (spends nothing)"),
+                        ("a", "Attach a result you downloaded (spends nothing)"),
                         ("r", "Run again (may charge twice; needs a new approval)"), ("d", "Give up on this job")]
     elif state in ("leased", "running"):
         alive = conn.execute("SELECT 1 FROM attempts WHERE job_id=? AND state IN ('reserved','started') "
@@ -141,6 +148,8 @@ def collect(conn, registry, *, clock=time.time) -> list[Item]:
             continue
         if job["state"] == "failed" and job["updated_at"] < recent:
             continue                                        # old standalone failures: `crea status`
+        if job["state"] == "failed" and (job["error"] or {}).get("code") == "E_ABANDONED":
+            continue                                        # the owner already gave up on it
         item = job_item(conn, jobs.get_job(conn, job["id"]), f"{Path(job['outputs'][0]).name} (single job)", clock=clock)
         if item:
             items.append(item)
@@ -173,11 +182,12 @@ def render(items: list[Item]) -> str:
 
 # ---------------------------------------------------------------- actions
 
-def _continue(conn, registry, adapters, say, clock) -> None:
+def _continue(conn, registry, adapters, say, clock) -> bool:
     """Schedule ready steps and run what is queued. Spends only what was approved."""
     from .video import surface
     db = conn.execute("PRAGMA database_list").fetchone()[2]
     worker = Worker(db, registry, adapters, clock=clock)
+    ran = False
     try:
         for _ in range(50):
             added = surface.inbox_advance(conn, registry, clock=clock)
@@ -186,9 +196,18 @@ def _continue(conn, registry, adapters, say, clock) -> None:
                 say(clean(f"working: {', '.join(Path(j['outputs'][0]).name for j in queued)} "
                           f"(leave this window open)"))
             if not worker.tick()["activity"] and not added:
-                return
+                break
+            ran = True
+        return ran
     finally:
         worker.conn.close()
+
+
+def _run(conn, items, registry, adapters, say, clock) -> None:
+    """`c`, from the list or from an item; says so when only the owner can move things on."""
+    ran = _continue(conn, registry, adapters, say, clock)
+    if not ran:
+        say("Nothing to run. Open an item by its number to act on it.")
 
 
 def _act(conn, item: Item, key: str, registry, adapters, by: str, ask, say, opener, clock) -> None:
@@ -199,6 +218,9 @@ def _act(conn, item: Item, key: str, registry, adapters, by: str, ask, say, open
     elif key == "n":
         jobs.deny(conn, jid, by=by, clock=clock)
     elif key in ("k", "x"):
+        if key == "x" and ask("type reject to confirm (anything else keeps it waiting): ").strip() != "reject":
+            say("Not rejected.")
+            return
         note = "" if key == "k" else ask("why reject it? ").strip()
         job = jobs.review(conn, jid, "accept" if key == "k" else "reject", note, by="owner", clock=clock)
         if key == "k":
@@ -212,6 +234,16 @@ def _act(conn, item: Item, key: str, registry, adapters, by: str, ask, say, open
     elif key == "f":
         ws = get_workspace(conn, jobs.get_job(conn, jid)["workspace"])
         say(clean(str(recovery.reconcile(conn, jid, adapters=adapters, ws=ws, clock=clock))))
+    elif key == "a":
+        typed = ask("drag the file here, then press Enter: ").strip()
+        parts = shlex.split(typed) if typed else []
+        path = Path(parts[0]).expanduser() if len(parts) == 1 else Path(typed).expanduser()
+        if not typed or not path.is_file():
+            say("No file there; nothing changed.")
+            return
+        ws = get_workspace(conn, jobs.get_job(conn, jid)["workspace"])
+        res = recovery.adopt(conn, jid, path, ws=ws, by=by, clock=clock)
+        say("Attached. Press c to check it." if res["status"] == "staged" else clean(f"Not attached: {res}"))
     elif key == "r":
         if ask("this may charge you twice. type retry to confirm: ").strip() == "retry":
             recovery.retry(conn, jid, by=by, clock=clock)
@@ -236,7 +268,7 @@ def interact(conn, registry, adapters, *, by: str, ask=input, say=print, opener=
             return
         try:
             if choice == "c":
-                _continue(conn, registry, adapters, say, clock)
+                _run(conn, items, registry, adapters, say, clock)
                 continue
             numbered = [i for i in items if i.kind != "summary"]
             if not (choice.isdigit() and 0 < int(choice) <= len(numbered)):
@@ -245,7 +277,9 @@ def interact(conn, registry, adapters, *, by: str, ask=input, say=print, opener=
             say(clean("\n".join([f"\n{item.title}", *[f"  {line}" for line in item.lines],
                                  *[f"  [{k}] {label}" for k, label in item.actions]])))
             key = ask("action (Enter to go back): ").strip().lower()
-            if key in dict(item.actions):
+            if key == "c":
+                _run(conn, items, registry, adapters, say, clock)
+            elif key in dict(item.actions):
                 _act(conn, item, key, registry, adapters, by, ask, say, opener, clock)
         except AbError as e:
             say(clean(f"{e.code}: {e.message}"))

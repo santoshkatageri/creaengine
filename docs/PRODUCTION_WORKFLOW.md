@@ -113,12 +113,15 @@ crea inbox          # in a terminal: pick a number to act, c to continue, q to q
 crea inbox --list   # read only
 ```
 
+`c` works from the list and from an open item. Rejecting asks you to type `reject`. Single jobs you
+gave up on are no longer listed.
+
 | Section | What it shows | Actions |
 |---|---|---|
 | Needs approval | tool, usage limit, files it will make | approve execution, deny |
 | Needs review | preview of the staged files | accept output, reject, open |
 | Needs your files | missing file names, folder, instructions | open folder |
-| Needs recovery | a run whose outcome is unknown | look for the result, run again, give up |
+| Needs recovery | a run whose outcome is unknown (for Flow, the clip name to look for) | look for the result, attach a downloaded file, run again, give up |
 | Blocked or failed | the reason | make a new version, or the command to run |
 
 `c` schedules ready steps and runs queued work; it spends only what you approved. Approving permits one run (24 hours, bound to the job as shown) and never accepts the result. Acting needs a terminal; `crea approve` still works as before.

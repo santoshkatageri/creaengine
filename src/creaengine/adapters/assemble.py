@@ -18,8 +18,8 @@ FONTS = "/System/Library/Fonts/Supplemental/"
 # contain: whole picture, black bars. cover: fill, cropping the overflow.
 # extend: whole picture, spare space filled from its own plain background (stills; clips use contain).
 FIT = ("contain", "cover", "extend")
-STYLES = {"alert": ("Arial Bold", "white", (214, 48, 36)), "good": ("Arial Bold", "white", (30, 142, 62)),
-          "info": ("Arial Bold", "white", (14, 20, 32)),
+STYLES = {"alert": ("Arial Rounded Bold", "white", (214, 48, 36)), "good": ("Arial Rounded Bold", "white", (30, 142, 62)),
+          "info": ("Arial Rounded Bold", "white", (14, 20, 32)),
           "code": ("Courier New Bold", (150, 255, 170), (14, 20, 32))}
 
 
