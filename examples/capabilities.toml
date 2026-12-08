@@ -1,0 +1,38 @@
+[[capability]]
+id = "image.generate"
+adapter = "codex-cli"
+cost = "subscription"
+approval = "required"
+timeout_s = 300
+
+[capability.options]
+expected_version = "codex-cli 0.173.0-alpha.4.1"
+
+[[capability]]
+id = "voice.generate"
+adapter = "edge-tts"
+timeout_s = 180
+
+[capability.options]
+python = "/path/to/venv-with-edge-tts/bin/python"
+
+[[capability]]
+id = "video.generate"
+adapter = "flow-mcp"
+cost = "subscription"
+approval = "required"
+timeout_s = 900
+
+[capability.options]
+command = "/path/to/node"
+server = "/path/to/flow-mcp/dist/index.js"
+
+[[capability]]
+id = "video.assemble"
+adapter = "assemble"
+timeout_s = 600
+
+[[capability]]
+id = "content.write"
+adapter = "manual"
+timeout_s = 3600

@@ -1,0 +1,23 @@
+voice = "en-US-AndrewNeural"
+aspect_ratio = "9:16"
+size = [1080, 1920]
+target_seconds = 30
+fit = "contain"
+brand_references = [
+  "brand-kit/presenter/presenter-pointing-left.png",
+  "brand-kit/presenter/presenter-thinking.png",
+  "brand-kit/presenter/presenter-thumbs-up.png",
+  "assets/images/linux-long/linux-long-thumbnail-16x9.png",
+]
+output_dir = "assets/shorts"
+style = "Flat vector illustration, pale blue to white background with a faint dot grid, dark navy outlines."
+
+[adapters]
+voice = "edge-tts"
+image = "codex-cli"
+clip = "flow-mcp"
+assemble = "assemble"
+
+[clip]
+max_credits = 20
+duration = 6

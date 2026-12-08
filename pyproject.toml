@@ -1,0 +1,25 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "creaengine"
+version = "0.1.0.dev0"
+description = "creaEngine: local-first multi-harness execution runtime (MCP gateway and durable jobs)"
+requires-python = ">=3.11"
+dependencies = ["pillow>=11"]
+
+[project.optional-dependencies]
+mcp = ["fastmcp==4.2.7"]
+dev = ["pytest>=8", "fastmcp==4.2.7"]
+
+[project.scripts]
+crea = "creaengine.cli:main"
+ab = "creaengine.cli:legacy_main"   # deprecated alias
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+pythonpath = ["tests"]
+testpaths = ["tests"]
