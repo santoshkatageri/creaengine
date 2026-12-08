@@ -68,6 +68,54 @@ def run_cli(a, conn, registry):
                               by=f"cli:{getpass.getuser()}")
 
 
+STEP_NAMES = {"image": "picture", "clip": "clip", "assemble": "final video"}
+
+
+def _title(topic: str, step: str) -> str:
+    kind, _, scene = step.partition(":")
+    return f"{topic} > {STEP_NAMES.get(kind, kind)}" + (f" ({scene})" if scene else "")
+
+
+def _productions(conn):
+    production.ensure_schema(conn)
+    return conn.execute("SELECT id, topic FROM productions ORDER BY created_at, id").fetchall()
+
+
+def inbox_items(conn, *, clock) -> list:
+    """Production steps as inbox items, named by topic and step."""
+    from .. import inbox, jobs
+    items, waiting = [], {}
+    for p in _productions(conn):
+        production.sync(conn, p["id"], clock=clock)
+        for step in production.status(conn, p["id"])["steps"]:
+            state, title = step["state"], _title(p["topic"], step["step"])
+            item = None
+            if state == "waiting":
+                waiting[p["topic"]] = waiting.get(p["topic"], 0) + 1
+            elif state == "ready":
+                item = inbox.Item("ready", title, ["continue to schedule it"])
+            elif state in ("failed", "rejected", "stale"):
+                item = inbox.Item("failed", title, [f"reason: {state}: {step['reason']}"],
+                                  [("b", "Make a new version")], step["job"])
+            elif state == "blocked":
+                item = inbox.Item("blocked", title, [f"reason: {step['reason']}", f"next: {step['action']}"],
+                                  job_id=step["job"])
+            elif state != "accepted" and step["job"]:
+                item = inbox.job_item(conn, jobs.get_job(conn, step["job"]), title, clock=clock)
+            if item:
+                item.production, item.step = p["id"], step["step"]
+                items.append(item)
+    if waiting:
+        items.append(inbox.Item("summary", "", waiting=waiting))
+    return items
+
+
+def inbox_advance(conn, registry, *, clock) -> int:
+    """Schedule what has become ready. Creates no approval and spends nothing."""
+    return sum(len(production.advance(conn, p["id"], registry=registry, clock=clock)["scheduled"])
+               for p in _productions(conn))
+
+
 def add_mcp(mcp, guard, workspace, registry) -> None:
     @mcp.tool
     @guard

@@ -44,3 +44,7 @@ If a registered workspace moves, leave a symlink at the old path and add `{"<old
 ## Productions (Shorts)
 
 `crea production create|status|advance|resume|rebuild` links every job and file of one Short, and resumes after a restart. See [docs/PRODUCTION_WORKFLOW.md](docs/PRODUCTION_WORKFLOW.md).
+
+## What is waiting for you
+
+`crea inbox` lists approvals, reviews, missing files and problems, named by topic and step. See [the production workflow](docs/PRODUCTION_WORKFLOW.md#the-inbox).

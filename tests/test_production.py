@@ -145,7 +145,7 @@ class Studio:
                     self.supply(s["job"], docs[s["step"]])
                 elif s["state"] == "needs_review":
                     jobs.review(self.conn, s["job"], "reject" if s["step"] in reject else "accept", "n")
-                elif s["state"] not in ("running", "ready"):
+                elif s["state"] not in ("queued", "executing", "finishing", "ready"):
                     continue
                 moved = True
             if not moved:
@@ -408,7 +408,7 @@ def test_cli_create_status_advance_resume(tmp_path, media, capsys):
         return json.loads(capsys.readouterr().out)
 
     made = run("create", "Disk full", "--workspace", str(studio.ws), "--series", "plain")
-    assert made["status"] == "running" and made["next"]["step"] == "script"
+    assert made["status"] == "queued" and made["next"]["step"] == "script"
     assert run("advance", made["id"])["scheduled"] == []
     assert run("status", "--workspace", str(studio.ws))[0]["id"] == made["id"]
     assert run("resume", "--workspace", str(studio.ws))[0]["scheduled"] == []

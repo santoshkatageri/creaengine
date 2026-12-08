@@ -61,6 +61,8 @@ def build_parser() -> argparse.ArgumentParser:
     r = sub.add_parser("recover"); r.add_argument("job"); r.add_argument("--workspace")
     g = r.add_mutually_exclusive_group(); g.add_argument("--adopt"); g.add_argument("--retry", action="store_true")
     g.add_argument("--abandon", action="store_true")
+    i = sub.add_parser("inbox", help="everything waiting for you, with the actions for each")
+    i.add_argument("--list", action="store_true", help="show it and exit")
     video.add_cli(sub)
     return p
 
@@ -88,6 +90,16 @@ def _dispatch(a, conn, db_path, registry) -> int:
         _out(rows)
     elif c == "submit":
         _out(service.submit_brief(conn, registry, a.workspace, a.brief, allow_versioned=a.allow_versioned))
+    elif c == "inbox":
+        from . import inbox
+        if a.list or not (sys.stdin.isatty() and sys.stdout.isatty()):
+            print(inbox.render(inbox.collect(conn, registry)))
+        else:
+            try:
+                inbox.interact(conn, registry, _adapters(state_dir=db_path.parent, registry=registry),
+                               by=f"tty:{getpass.getuser()}")
+            except (KeyboardInterrupt, EOFError):
+                print()
     elif c == "production":
         _out(video.run_cli(a, conn, registry))
     elif c == "build":

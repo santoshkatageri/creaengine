@@ -134,7 +134,11 @@ def _observe(conn, prod: dict, step: dict, steps: dict, ws_path) -> tuple[str, s
         if state in ("failed", "cancelled", "denied"):
             rejected = error.get("code") == "E_REVIEW_REJECTED"
             return ("rejected" if rejected else "failed"), (error.get("message") or f"job {state}"), None
-        return "running", None, None
+        if state == "queued":
+            return "queued", "waiting for a worker to start it", None
+        if state in ("validating", "promoting"):
+            return "finishing", "output is being checked or saved", None
+        return "executing", None, None
     if step["stale"]:
         return "stale", step["stale"], None
     waiting = [d for d in step["deps"] if steps.get(d, {}).get("state") != "accepted"]
@@ -266,7 +270,7 @@ def _schedule(conn, prod: dict, name: str, registry: Registry, clock) -> str:
         if (me is None or me["job_id"] or me["stale"] or me["generation"] != step["generation"] or
                 any(now[d]["state"] != "accepted" or now[d]["accepted"] != accepted[d] for d in step["deps"])):
             raise _Lost
-        c.execute("UPDATE production_steps SET job_id=?, state='running', reason=NULL "
+        c.execute("UPDATE production_steps SET job_id=?, state='queued', reason=NULL "
                   "WHERE production_id=? AND step=?", (job_id, pid, name))
         c.execute("INSERT INTO production_jobs VALUES(?,?,?,?,?,?)",
                   (pid, name, step["generation"], job_id, canonical(args["inputs"]), clock()))
@@ -429,7 +433,7 @@ def _action(conn, step: dict, name: str, pid: str, ws_path: Path, job: dict | No
                 f"then {cmd('worker', '--once')}")
     if state == "needs_review":
         return f"{cmd('review', jid, 'accept')} or {cmd('review', jid, 'reject')}"
-    if state == "running":
+    if state in ("queued", "executing", "finishing"):
         return cmd("worker", "--once")
     if state == "outcome_unknown":
         return f"owner, in a terminal: {cmd('recover', jid)}"
@@ -463,7 +467,7 @@ def status(conn, pid: str, *, history: bool = False, workspace=None) -> dict:
         if s["state"] not in ("accepted", "waiting"):
             blocked.append({k: row[k] for k in ("step", "state", "reason", "action")})
     urgency = ("outcome_unknown", "blocked", "failed", "rejected", "needs_approval", "needs_manual",
-               "needs_review", "ready", "running", "stale")       # stale waits until upstream is settled
+               "needs_review", "ready", "executing", "finishing", "queued", "stale")       # stale waits until upstream is settled
     blocked.sort(key=lambda b: urgency.index(b["state"]))
     complete = bool(rows) and all(r["state"] == "accepted" for r in rows)
     out = {"id": pid, "topic": prod["topic"], "series": prod["series"], "workflow": prod["workflow"],

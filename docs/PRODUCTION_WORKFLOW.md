@@ -106,6 +106,25 @@ crea production rebuild <production> --stale
 
 MCP equivalents: `create_production`, `list_productions`, `get_production`, `advance_production`, `resume_productions`, `rebuild_production_step`.
 
+## The inbox
+
+```bash
+crea inbox          # in a terminal: pick a number to act, c to continue, q to quit
+crea inbox --list   # read only
+```
+
+| Section | What it shows | Actions |
+|---|---|---|
+| Needs approval | tool, usage limit, files it will make | approve execution, deny |
+| Needs review | preview of the staged files | accept output, reject, open |
+| Needs your files | missing file names, folder, instructions | open folder |
+| Needs recovery | a run whose outcome is unknown | look for the result, run again, give up |
+| Blocked or failed | the reason | make a new version, or the command to run |
+
+`c` schedules ready steps and runs queued work; it spends only what you approved. Approving permits one run (24 hours, bound to the job as shown) and never accepts the result. Acting needs a terminal; `crea approve` still works as before.
+
+Step states: `waiting` (on earlier steps), `ready`, `queued` (no worker has started it), `executing`, `finishing` (being checked or saved).
+
 ## Adjusting the final build
 
 Trim or slow a clip, or change how odd shapes are fitted, without redoing the storyboard or anything accepted:
