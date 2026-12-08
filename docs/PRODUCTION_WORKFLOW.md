@@ -106,6 +106,11 @@ crea production rebuild <production> --stale
 
 MCP equivalents: `create_production`, `list_productions`, `get_production`, `advance_production`, `resume_productions`, `rebuild_production_step`.
 
+## Pictures: Codex or Gemini
+
+Series setting `[adapters] image` picks `codex-cli` or `flow-mcp` (Google Flow, Nano Banana). Flow
+pictures are capped at 0 credits, take at most 3 brand references, and still need approval and review.
+
 ## The inbox
 
 ```bash

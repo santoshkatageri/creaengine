@@ -8,6 +8,19 @@ timeout_s = 300
 [capability.options]
 expected_version = "codex-cli 0.173.0-alpha.4.1"
 
+# Pictures from Gemini's Nano Banana through Flow. Listed after codex-cli, so codex stays the
+# default; a series picks this one with  [adapters] image = "flow-mcp"  (at most 3 brand_references).
+[[capability]]
+id = "image.generate"
+adapter = "flow-mcp"
+cost = "subscription"
+approval = "required"
+timeout_s = 600
+
+[capability.options]
+command = "/path/to/node"
+server = "/path/to/flow-mcp/dist/index.js"
+
 [[capability]]
 id = "voice.generate"
 adapter = "edge-tts"

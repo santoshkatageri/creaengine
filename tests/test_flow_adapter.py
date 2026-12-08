@@ -34,6 +34,9 @@ def flow_wait(job_ids: list[str] | None = None, timeout_seconds: int = 40) -> st
     job = {"id": "fj1", "status": "done", "files": [], "credits": 18}
     if mode == "failed":
         job.update(status="failed", error="Flow says no")
+    elif mode in ("png", "jpg"):
+        shutil.copy(here.with_name("picture." + mode), out / ("scene-01." + mode))
+        job.update(files=[str(out / ("scene-01." + mode))], credits=0)
     else:
         for i in range(2 if mode == "two" else 1):
             shutil.copy(here.with_name("clip.mp4"), out / f"scene-0{i+1}.mp4")
@@ -125,6 +128,8 @@ def test_unclear_result_is_outcome_unknown_without_retry(tmp_path, fake, mode):
     job = drive(tmp_path, fake, SPEC)
     assert job["state"] == "outcome_unknown"
     assert len(calls(fake)) == 1
+    if mode == "failed":                       # the owner sees what Flow said
+        assert "Flow says no" in job["attempts"][-1]["result_json"]
 
 
 def test_changed_first_frame_is_refused(tmp_path, fake):
@@ -146,3 +151,68 @@ def test_mp4_with_svg_text_in_its_metadata_is_still_a_video(tmp_path, fake):
     assert b"<svg " in p.read_bytes()[:65536]
     v = validate_artifact(p, output_rel="a/c.mp4", size=None, alpha=False, max_bytes=10**7)
     assert v.ok, v.failures
+
+
+# ---------------------------------------------------------------- pictures (Nano Banana through Flow)
+
+PICTURE = {"prompt": "a green container", "references": ["assets/start.png"], "aspect_ratio": "9:16"}
+
+
+def picture(tmp_path, fake, spec):
+    cfg = fake.parent / "capabilities.toml"
+    registry(fake)
+    cfg.write_text(cfg.read_text().replace('id="video.generate"', 'id="image.generate"'))
+    reg = Registry.load(cfg)
+    root = tmp_path / "ws"
+    (root / "assets").mkdir(parents=True)
+    for n in range(4):
+        (root / f"assets/ref{n}.png").write_bytes(b"png-bytes")
+    (root / "assets/start.png").write_bytes(b"png-bytes")
+    db = tmp_path / "state" / "ab.db"
+    conn = connect(db)
+    add_workspace(conn, root, settle_s=0)
+    job = service.submit_job(conn, reg, root, "image", spec, ["assets/images/scene.png"])["job"]
+    jobs.approve(conn, job["id"], registry=reg, approved_by="test", ttl_s=60)
+    w = Worker(db, reg, cli._adapters(db.parent, registry=reg))
+    w.tick()
+    w.tick()
+    return jobs.get_job(conn, job["id"])
+
+
+@pytest.mark.parametrize("made", ["png", "jpg"])
+def test_picture_is_capped_at_zero_credits_and_saved_as_png_at_the_same_size(tmp_path, fake, made):
+    from PIL import Image
+    Image.new("RGB", (90, 160), "green").save(fake.with_name(f"picture.{made}"))
+    fake.with_suffix(".mode").write_text(made)
+    job = picture(tmp_path, fake, PICTURE)
+    assert job["state"] == "awaiting_review", job
+    ((s,),) = calls(fake)
+    assert (s["type"], s["max_credits"], s["retries"], s["variants"], s["aspect_ratio"]) == ("image", 0, 0, 1, "9:16")
+    assert [p.split("/ws/")[1] for p in s["reference_images"]] == ["assets/start.png"]
+    assert "first_frame" not in s
+    art = job["artifacts"][0]
+    assert (art["mime"], art["width"], art["height"]) == ("image/png", 90, 160)
+
+
+@pytest.mark.parametrize("bad", [{"references": [f"assets/ref{n}.png" for n in range(4)]},
+                                 {"references": ["assets/missing.png"]}, {"max_credits": -1}])
+def test_bad_picture_spec_never_reaches_flow(tmp_path, fake, bad):
+    assert picture(tmp_path, fake, {**PICTURE, **bad})["state"] == "failed"
+    assert calls(fake) == []
+
+
+def test_series_with_flow_pictures_allows_only_three_references(tmp_path):
+    from creaengine.errors import AbError
+    from creaengine.video.series import load_series
+    from creaengine.workspaces import get_workspace
+    root = tmp_path / "ws"
+    for d in ("assets", "series", "brand-kit"):
+        (root / d).mkdir(parents=True)
+    for n in range(4):
+        (root / f"brand-kit/{n}.png").write_bytes(b"x")
+    conn = connect(tmp_path / "ab.db")
+    add_workspace(conn, root, settle_s=0)
+    refs = ", ".join(f'"brand-kit/{n}.png"' for n in range(4))
+    (root / "series/s.toml").write_text(f'brand_references = [{refs}]\n[adapters]\nimage = "flow-mcp"\n')
+    with pytest.raises(AbError, match="at most 3"):
+        load_series(get_workspace(conn, str(root.resolve())), "s")

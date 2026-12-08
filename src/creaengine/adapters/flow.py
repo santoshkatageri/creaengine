@@ -1,4 +1,4 @@
-"""Google Flow clips through the owner's local `flow-mcp` stdio server. Spends Flow credits:
+"""Google Flow clips and pictures (Nano Banana) through the owner's local `flow-mcp` stdio server. Spends Flow credits:
 one scene, one variant, Flow-side retries off, and a hard `max_credits` cap from the job spec.
 Once a generation has been asked for, anything short of exactly one finished clip is `unknown`."""
 from __future__ import annotations
@@ -16,6 +16,7 @@ from ..paths import safe_read_path
 from .base import Adapter, RunContext, RunResult
 
 ENV_ALLOW = ("PATH", "HOME", "LANG", "TMPDIR", "USER", "SHELL")
+MAX_REFERENCES = 3                                  # what Flow's composer takes
 
 
 class FlowMcpAdapter(Adapter):
@@ -28,23 +29,34 @@ class FlowMcpAdapter(Adapter):
     def preflight(self) -> dict:
         return {"ok": Path(self.server).is_file() and shutil.which(self.command) is not None}
 
+    def _input(self, ctx: RunContext, rel: str) -> str:
+        path = safe_read_path(ctx.workspace, rel)
+        if path.is_symlink() or not path.is_file():
+            raise AbError("E_PATH_ESCAPE", f"{rel} is not a regular file in the workspace")
+        want = (ctx.job.get("inputs") or {}).get(rel)
+        if want and sha256_file(path) != want:
+            raise AbError("E_INPUT_CHANGED", f"{rel} changed since submit")
+        return str(path)
+
     def scene(self, ctx: RunContext) -> dict:
         spec = ctx.job["spec"]
-        prompt, cap = str(spec.get("prompt") or "").strip(), spec.get("max_credits")
-        if not prompt or not isinstance(cap, int) or cap <= 0:
-            raise AbError("E_BRIEF_INVALID", "flow jobs need a prompt and a positive max_credits")
-        scene = {"prompt": prompt, "type": "video", "max_credits": cap, "variants": 1, "retries": 0}
-        for key in ("duration", "aspect_ratio", "resolution", "model"):
+        picture = ctx.job.get("capability") == "image.generate"
+        prompt = str(spec.get("prompt") or "").strip()
+        # pictures cost 0 in Flow, so their cap defaults to 0: a quoted price stops the run unspent
+        cap = spec.get("max_credits", 0 if picture else None)
+        if not prompt or not isinstance(cap, int) or cap < (0 if picture else 1):
+            raise AbError("E_BRIEF_INVALID", "flow jobs need a prompt and a positive max_credits (0 for pictures)")
+        scene = {"prompt": prompt, "type": "image" if picture else "video", "max_credits": cap,
+                 "variants": 1, "retries": 0}
+        for key in ("aspect_ratio", "model") if picture else ("duration", "aspect_ratio", "resolution", "model"):
             if spec.get(key):
                 scene[key] = spec[key]
-        if spec.get("first_frame"):
-            frame = safe_read_path(ctx.workspace, spec["first_frame"])
-            if frame.is_symlink() or not frame.is_file():
-                raise AbError("E_PATH_ESCAPE", "first_frame is not a regular file in the workspace")
-            want = (ctx.job.get("inputs") or {}).get(spec["first_frame"])
-            if want and sha256_file(frame) != want:
-                raise AbError("E_INPUT_CHANGED", "first_frame changed since submit")
-            scene["first_frame"] = str(frame)
+        if picture and spec.get("references"):
+            if len(spec["references"]) > MAX_REFERENCES:
+                raise AbError("E_BRIEF_INVALID", f"Flow takes at most {MAX_REFERENCES} reference pictures")
+            scene["reference_images"] = [self._input(ctx, rel) for rel in spec["references"]]
+        if not picture and spec.get("first_frame"):
+            scene["first_frame"] = self._input(ctx, spec["first_frame"])
         return scene
 
     def run(self, ctx: RunContext) -> RunResult:
@@ -95,5 +107,10 @@ class FlowMcpAdapter(Adapter):
         if job.get("status") != "done" or len(files) != 1 or not files[0].resolve().is_relative_to(output.resolve()):
             return RunResult("unknown", message=f"flow job {job.get('status')}: {job.get('error') or files}"[:500])
         out = ctx.staging_dir / Path(ctx.job["outputs"][0]).name
-        shutil.copyfile(files[0], out)
+        if out.suffix.lower() == ".png" and files[0].suffix.lower() != ".png":
+            from PIL import Image                       # same pixels in the format asked for
+            with Image.open(files[0]) as im:
+                im.convert("RGB").save(out)
+        else:
+            shutil.copyfile(files[0], out)
         return RunResult("ok", files=[out], details={"credits": job.get("credits")})

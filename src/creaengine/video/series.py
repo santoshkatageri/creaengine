@@ -52,4 +52,6 @@ def load_series(ws: Workspace, name: str) -> dict:
         if p.is_symlink() or not p.is_file():
             raise _bad(f"brand reference {rel} is not a file in the workspace")
         refs[rel] = sha256_file(p)
+    if s["adapters"].get("image") == "flow-mcp" and len(refs) > 3:
+        raise _bad("flow-mcp takes at most 3 brand_references; keep the 3 that matter")
     return {**s, "name": name, "brand_references": refs}

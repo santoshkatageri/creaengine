@@ -178,7 +178,8 @@ class Worker:
             return
         if timed_out or exc is not None or result is None or result.status in ("unknown",):
             reason = "timeout" if timed_out else ("adapter_exception" if exc is not None else "ambiguous_exit")
-            self._unknown_or_retry(job, aid, spend, reason, str(exc) if exc else "")
+            self._unknown_or_retry(job, aid, spend, reason,
+                                   str(exc) if exc else (result.message if result else ""))
             return
         st = result.status
         if st == "ok":

@@ -46,6 +46,8 @@ def clean(text: str) -> str:
 
 def _usage(job: dict) -> str:
     spec = job["spec"]
+    if job["adapter"] == "flow-mcp" and job["capability"] == "image.generate":
+        return "one Flow picture (Nano Banana), capped at 0 credits: if Flow asks a price, nothing is made"
     if job["adapter"] == "flow-mcp":
         return (f"up to {spec.get('max_credits')} Flow credits for one {spec.get('duration', '?')} s clip, "
                 f"one attempt")
@@ -109,7 +111,8 @@ def job_item(conn, job: dict, title: str, *, clock=time.time) -> Item | None:
         item.lines = [f"It is unknown whether {job['adapter']} ran or charged you. Nothing is retried by itself.",
                       f"what happened: {last.get('reason', '')} {last.get('message', '')}".rstrip(), *outputs]
         if job["adapter"] == "flow-mcp":
-            item.lines.append(f"check Google Flow first: if the video named {jid}-scene-01 is finished, "
+            made = "picture" if job["capability"] == "image.generate" else "video"
+            item.lines.append(f"check Google Flow first: if the {made} named {jid}-scene-01 is finished, "
                               f"download it and attach it")
         item.actions = [("f", "Look for the finished result (spends nothing)"),
                         ("a", "Attach a result you downloaded (spends nothing)"),
